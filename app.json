@@ -1,17 +1,24 @@
 {
   "expo": {
-    "name": "vendor-app-scaffold",
-    "slug": "vendor-app-scaffold",
+    "name": "Swift Secretary",
+    "slug": "swift-secretary-vendor",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/images/swift_secretary_logo.png",
+    "scheme": "swiftsecretary",
     "userInterfaceStyle": "light",
+    "backgroundColor": "#040C18",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.swiftsecretary.vendor",
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
+      "package": "com.swiftsecretary.vendor",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#040C18",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -19,7 +26,76 @@
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Swift Secretary uses your location to detect your current city and manage your service areas.",
+          "locationAlwaysAndWhenInUsePermission": "Swift Secretary shares your location only while you are online and working, with your consent.",
+          "isIosBackgroundLocationEnabled": false,
+          "isAndroidBackgroundLocationEnabled": false
+        }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": true,
+          "faceIDPermission": "Allow Swift Secretary to protect your account with device biometrics."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Swift Secretary needs photo access to upload your profile photo and verification documents.",
+          "cameraPermission": "Swift Secretary needs camera access to capture your profile photo and verification documents.",
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-maps",
+        {
+          "requestLocationPermission": true,
+          "locationPermission": "Swift Secretary uses your location to show service areas on the map."
+        }
+      ],
+      [
+        "expo-localization",
+        {
+          "supportsRTL": true,
+          "supportedLocales": {
+            "ios": [
+              "en",
+              "hi",
+              "ur",
+              "mr",
+              "bn",
+              "ta",
+              "te",
+              "gu",
+              "pa"
+            ],
+            "android": [
+              "en",
+              "hi",
+              "ur",
+              "mr",
+              "bn",
+              "ta",
+              "te",
+              "gu",
+              "pa"
+            ]
+          }
+        }
+      ],
+      "expo-font"
+    ],
+    "experiments": {
+      "typedRoutes": true
     }
   }
 }
