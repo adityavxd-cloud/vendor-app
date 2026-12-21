@@ -11,6 +11,8 @@ import { DocumentPicker } from '@/components/DocumentPicker';
 import { indianCities, indianStates, serviceCategories } from '@/constants/data';
 import { colors, radius, spacing, typography } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
+import { profileApi } from '@/services/api/profileApi';
+import { vendorApi } from '@/services/api/vendorApi';
 import type { VendorProfile } from '@/types';
 import { emptyVendorProfile } from '@/utils/profile';
 import { validAadhaar, validAccountNumber, validAge, validEmail, validIfsc, validMobile, validPan, validPincode } from '@/utils/validation';
@@ -92,7 +94,21 @@ export default function VendorRegistrationScreen() {
     }
     setSaving(true);
     const skills = skillsInput.split(',').map((item) => item.trim()).filter(Boolean);
-    await saveVendor({ ...draft, skills });
+    let profilePhotoUri = draft.profilePhotoUri;
+    // Upload the profile photo to the backend when it's a local file.
+    if (profilePhotoUri && !profilePhotoUri.startsWith('http')) {
+      const upload = await profileApi.uploadPhoto(profilePhotoUri);
+      if (upload.success && upload.data?.profilePhotoUri) profilePhotoUri = upload.data.profilePhotoUri;
+    }
+    const payload = { ...draft, skills, profilePhotoUri };
+    // Sync with the backend; if the server is unreachable the profile is still
+    // persisted locally so the vendor can continue working offline.
+    try {
+      await vendorApi.updateProfile(payload);
+    } catch {
+      // Local persistence below is the source of truth for the demo device.
+    }
+    await saveVendor(payload);
     setSaving(false);
     router.replace('/home');
   };

@@ -7,7 +7,7 @@ import { Card } from '@/components/Brand';
 import { AppScreen, Button, Header, Input } from '@/components/Controls';
 import { colors, spacing, typography } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
-import { mockApi } from '@/services/api';
+import { authApi } from '@/services/api/authApi';
 
 function param(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
@@ -18,17 +18,20 @@ export default function OtpScreen() {
   const router = useRouter();
   const { hydrated, user, loginUser } = useApp();
   const params = useLocalSearchParams();
-  const mode = param(params.mode) ?? 'login';
-  const channel = param(params.channel) ?? 'mobile';
+  const mode = param(params.mode) ?? 'login-otp';
   const identifier = param(params.identifier) ?? '';
+  const maskedEmail = param(params.maskedEmail) ?? identifier;
+  const [challengeId, setChallengeId] = useState(param(params.challengeId) ?? '');
+  const [devOtp, setDevOtp] = useState(param(params.devOtp) ?? '');
   const [otp, setOtp] = useState('');
   const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
   const [error, setError] = useState('');
 
-  const maskedIdentifier = useMemo(() => {
-    if (channel === 'email') return identifier.replace(/^(.{2}).*(@.*)$/, '$1***$2');
+  const displayIdentifier = useMemo(() => {
+    if (maskedEmail) return maskedEmail;
     return identifier.length === 10 ? `${identifier.slice(0, 2)}******${identifier.slice(-2)}` : identifier;
-  }, [channel, identifier]);
+  }, [maskedEmail, identifier]);
 
   const verify = async () => {
     if (otp.length !== 6) {
@@ -37,32 +40,49 @@ export default function OtpScreen() {
     }
     setLoading(true);
     setError('');
-    const verification = await mockApi.verifyMobileOtp(otp);
-    if (!verification.success) {
+
+    if (mode === 'login-otp') {
+      const result = await authApi.verifyLoginOtp(challengeId, otp);
       setLoading(false);
-      setError(t('invalidCredentials'));
-      return;
-    }
-    if (mode === 'login') {
-      const login = await mockApi.login({ mobile: channel === 'mobile' ? identifier : undefined, email: channel === 'email' ? identifier : undefined, password: 'Demo@123' });
-      setLoading(false);
-      if (login.success && login.data) {
-        await loginUser(login.data);
+      if (result.success && result.data) {
+        await loginUser(result.data);
         router.replace('/home');
+      } else {
+        setError(result.message ?? t('invalidCredentials'));
       }
       return;
     }
-    if (mode === 'signup') {
-      const signup = await mockApi.signup({ name: param(params.name) ?? 'Demo Vendor', mobile: param(params.identifier) ?? identifier, email: param(params.email) ?? '', password: param(params.password) ?? 'Demo@123' });
-      setLoading(false);
-      if (signup.success && signup.data) {
-        await loginUser(signup.data);
-        router.replace('/vendor-registration');
-      }
-      return;
-    }
+
+    // Legacy identifier-based OTP verification (signup purpose only).
+    const verification = await authApi.verifyOtp({
+      channel: 'email',
+      identifier,
+      purpose: 'signup',
+      otp,
+    });
     setLoading(false);
+    if (!verification.success || !verification.data?.verified) {
+      setError(verification.message ?? t('invalidCredentials'));
+      return;
+    }
     router.back();
+  };
+
+  const resend = async () => {
+    if (!challengeId) {
+      router.back();
+      return;
+    }
+    setResending(true);
+    setError('');
+    const result = await authApi.resendOtp(challengeId);
+    setResending(false);
+    if (result.success && result.data) {
+      setChallengeId(result.data.challengeId);
+      if (result.data.devOtp) setDevOtp(result.data.devOtp);
+    } else {
+      setError(result.message ?? t('error'));
+    }
   };
 
   if (hydrated && user) return <Redirect href="/home" />;
@@ -70,11 +90,11 @@ export default function OtpScreen() {
   return (
     <AppScreen header={<Header title={t('otpTitle')} subtitle={t('otpSubtitle')} />}>
       <Card style={styles.card}>
-        <Text style={styles.masked}>{maskedIdentifier}</Text>
-        <Text style={styles.demo}>{t('otpDemoHint')}</Text>
+        <Text style={styles.masked}>{displayIdentifier}</Text>
+        {devOtp ? <Text style={styles.demo}>{t('otpDemoHint')}</Text> : null}
         <Input label="OTP" value={otp} onChangeText={(value) => setOtp(value.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" maxLength={6} placeholder="123456" error={error} />
         <Button title={t('verifyOtp')} onPress={() => void verify()} loading={loading} icon="checkmark" />
-        <Button title={t('resendOtp')} variant="outline" style={styles.resend} onPress={() => router.back()} />
+        <Button title={t('resendOtp')} variant="outline" style={styles.resend} onPress={() => void resend()} loading={resending} />
       </Card>
     </AppScreen>
   );

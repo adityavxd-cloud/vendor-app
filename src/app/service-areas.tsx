@@ -12,6 +12,7 @@ import { indianCities, indianStates } from '@/constants/data';
 import { colors, radius, spacing, typography } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { detectCurrentLocation, searchLocations } from '@/services/location';
+import { locationApi } from '@/services/api/locationApi';
 import type { LocationSelection, ServiceArea } from '@/types';
 
 export default function ServiceAreasScreen() {
@@ -73,6 +74,12 @@ export default function ServiceAreasScreen() {
 
   const valid = form.city.trim().length > 1 && form.state.trim().length > 1 && /^\d{6}$/.test(form.pincode) && form.radiusKm > 0;
 
+  const syncAreas = (list: ServiceArea[]) => {
+    void locationApi.updateServiceAreas(list).catch(() => {
+      // Areas remain persisted locally when the backend is unreachable.
+    });
+  };
+
   const save = () => {
     if (!valid) {
       Alert.alert(t('error'), t('required'));
@@ -91,14 +98,28 @@ export default function ServiceAreasScreen() {
       radiusKm: form.radiusKm,
       isPrimary: editingArea?.isPrimary ?? areas.length === 0,
     };
-    if (editingId) updateServiceArea(editingId, area); else addServiceArea(area);
+    if (editingId) {
+      updateServiceArea(editingId, area);
+      syncAreas(areas.map((item) => (item.id === editingId ? { ...area, id: editingId } : item)));
+    } else {
+      addServiceArea(area);
+      syncAreas([...areas, { ...area, isPrimary: areas.length === 0 }]);
+    }
     resetForm();
   };
 
   const remove = (id: string) => {
     Alert.alert(t('deleteArea'), t('confirmDeleteArea'), [
       { text: t('cancel'), style: 'cancel' },
-      { text: t('delete'), style: 'destructive', onPress: () => { deleteServiceArea(id); if (editingId === id) resetForm(); } },
+      {
+        text: t('delete'),
+        style: 'destructive',
+        onPress: () => {
+          deleteServiceArea(id);
+          syncAreas(areas.filter((item) => item.id !== id));
+          if (editingId === id) resetForm();
+        },
+      },
     ]);
   };
 
@@ -160,7 +181,7 @@ export default function ServiceAreasScreen() {
           </Card>
         ))
       )}
-      <Button title={t('saveServiceAreas')} onPress={() => router.back()} icon="checkmark" />
+      <Button title={t('saveServiceAreas')} onPress={() => { syncAreas(areas); router.back(); }} icon="checkmark" />
     </AppScreen>
   );
 }

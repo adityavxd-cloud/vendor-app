@@ -3,6 +3,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import { createInitialState } from '@/constants/mockData';
 import i18n, { changeAppLanguage } from '@/i18n';
 import { clearAuthSession, clearPersistedState, loadAuthSession, loadPersistedState, loadVendorProfile, saveAuthSession, savePersistedState, saveVendorProfile } from '@/services/storage';
+import { authApi } from '@/services/api/authApi';
 import type { AppNotification, AuthUser, Booking, Coordinates, EarningsTransaction, LanguageCode, LocationSelection, PersistedState, ServiceArea, VendorProfile } from '@/types';
 import { calculateProfileCompletion, emptyVendorProfile } from '@/utils/profile';
 
@@ -92,6 +93,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logoutUser = useCallback(async () => {
+    void authApi.logout().catch(() => {});
     await Promise.all([clearAuthSession(), clearPersistedState()]);
     setState((current) => ({
       ...createInitialState(state.selectedLanguage),

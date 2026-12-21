@@ -9,7 +9,7 @@ import { AppScreen, Button, Header, StatusBadge } from '@/components/Controls';
 import { colors, radius, spacing, typography } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { getDeviceLocation } from '@/services/location';
-import { mockApi } from '@/services/api';
+import { locationApi } from '@/services/api/locationApi';
 
 export default function LocationTrackingScreen() {
   const { t } = useTranslation();
@@ -40,7 +40,7 @@ export default function LocationTrackingScreen() {
         return;
       }
       updateLastLocation(coordinates);
-      await mockApi.updateVendorLocation(coordinates, isOnline);
+      await locationApi.updateCurrentLocation({ coordinates, online: isOnline, consent: locationConsent });
       addNotification({ title: t('locationTracking'), body: `${coordinates.latitude.toFixed(5)}, ${coordinates.longitude.toFixed(5)}` });
     } finally {
       setUpdating(false);

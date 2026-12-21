@@ -51,6 +51,11 @@ export async function clearAuthSession(): Promise<void> {
   await SecureStore.deleteItemAsync(AUTH_KEY);
 }
 
+export async function loadAuthToken(): Promise<string | null> {
+  const user = await loadAuthSession();
+  return user?.sessionToken ?? null;
+}
+
 export async function saveVendorProfile(vendor: VendorProfile): Promise<void> {
   await SecureStore.setItemAsync(VENDOR_KEY, JSON.stringify(vendor));
 }

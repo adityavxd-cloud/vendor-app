@@ -10,7 +10,7 @@ import { Card, CircularLogo } from '@/components/Brand';
 import { Button, Input } from '@/components/Controls';
 import { colors, radius, spacing, typography } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
-import { mockApi } from '@/services/api';
+import { authApi } from '@/services/api/authApi';
 import { validEmail, validMobile, validPassword } from '@/utils/validation';
 
 type AuthMode = 'mobile' | 'email';
@@ -18,7 +18,7 @@ type AuthMode = 'mobile' | 'email';
 export default function LoginScreen() {
   const { t } = useTranslation();
   const router = useRouter();
-  const { hydrated, user, loginUser } = useApp();
+  const { hydrated, user } = useApp();
   const [mode, setMode] = useState<AuthMode>('mobile');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -43,25 +43,23 @@ export default function LoginScreen() {
   const submit = async () => {
     if (!validate()) return;
     setLoading(true);
-    const result = await mockApi.login({ mobile: mode === 'mobile' ? identifier : undefined, email: mode === 'email' ? identifier : undefined, password });
+    const result = await authApi.login({ mobile: mode === 'mobile' ? identifier : undefined, email: mode === 'email' ? identifier : undefined, password });
     setLoading(false);
-    if (!result.success || !result.data) {
-      setErrors({ form: t('invalidCredentials') });
+    if (!result.success || !result.data?.challengeId) {
+      setErrors({ form: result.message ?? t('invalidCredentials') });
       return;
     }
-    await loginUser(result.data);
-    router.replace('/home');
-  };
-
-  const sendOtpLogin = async () => {
-    const result = mode === 'mobile' ? validMobile(identifier) : validEmail(identifier);
-    if (result !== true) {
-      setErrors({ identifier: t(result) });
-      return;
-    }
-    const otp = mode === 'mobile' ? await mockApi.sendMobileOtp(identifier) : await mockApi.sendEmailOtp(identifier);
-    if (!otp.success) return;
-    router.push({ pathname: '/otp', params: { mode: 'login', channel: mode, identifier, demoOtp: otp.demoOtp ?? '123456' } });
+    // Step 2 complete — backend emailed a 6-digit OTP. No session yet.
+    router.push({
+      pathname: '/otp',
+      params: {
+        mode: 'login-otp',
+        challengeId: result.data.challengeId,
+        identifier: result.data.maskedEmail ?? identifier,
+        maskedEmail: result.data.maskedEmail ?? '',
+        devOtp: result.data.devOtp ?? '',
+      },
+    });
   };
 
   if (hydrated && user) return <Redirect href="/home" />;
@@ -91,7 +89,6 @@ export default function LoginScreen() {
             <Link href="/forgot-password" asChild><Pressable><Text style={styles.link}>{t('forgotPassword')}</Text></Pressable></Link>
           </View>
           <Button title={t('login')} onPress={() => void submit()} loading={loading} icon="log-in" />
-          <Button title={t('sendOtp')} onPress={() => void sendOtpLogin()} variant="outline" style={styles.otpButton} icon="keypad" />
           <Text style={styles.note}>{t('secureLoginNote')}</Text>
         </Card>
         <View style={styles.footer}>

@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
@@ -10,13 +10,31 @@ import { BookingRow, InfoPill, LogoHeader, ProgressStat, SectionCard, StatCard }
 import { serviceCategories } from '@/constants/data';
 import { colors, spacing, typography } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
+import { dashboardApi } from '@/services/api/dashboardApi';
+import { locationApi } from '@/services/api/locationApi';
 import { formatCurrency } from '@/utils/validation';
 
 export default function HomeScreen() {
   const { t } = useTranslation();
   const router = useRouter();
-  const { vendor, user, bookings, earningsTransactions, isOnline, setOnlineStatus, addNotification, notifications } = useApp();
+  const { vendor, user, bookings, earningsTransactions, isOnline, setOnlineStatus, addNotification, notifications, saveVendor, setBookings, setEarningsTransactions } = useApp();
   const unread = notifications.filter((item) => !item.read).length;
+  const syncedFor = useRef<string | null>(null);
+
+  // Pull the latest profile, bookings and earnings from the backend once per session.
+  useEffect(() => {
+    if (!user || syncedFor.current === user.id) return;
+    syncedFor.current = user.id;
+    void (async () => {
+      const summary = await dashboardApi.getSummary();
+      if (!summary.success || !summary.data) return;
+      const data = summary.data;
+      setBookings(data.recentBookings ?? []);
+      setEarningsTransactions(data.earnings?.transactions ?? []);
+      if (typeof data.isOnline === 'boolean') setOnlineStatus(data.isOnline);
+      if (data.profile) await saveVendor(data.profile);
+    })();
+  }, [user, saveVendor, setBookings, setEarningsTransactions, setOnlineStatus]);
 
   const totalEarnings = earningsTransactions.reduce((sum, item) => sum + (item.type === 'credit' ? item.amount : -item.amount), 0);
   const pending = bookings.filter((item) => item.status === 'pending').length;
@@ -25,6 +43,7 @@ export default function HomeScreen() {
 
   const toggleOnline = (value: boolean) => {
     setOnlineStatus(value);
+    void locationApi.updateOnlineStatus(value).catch(() => {});
     addNotification({ title: value ? t('online') : t('offline'), body: t('locationSharingNotice') });
   };
 

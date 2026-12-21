@@ -10,7 +10,7 @@ import { Card, CircularLogo } from '@/components/Brand';
 import { Button, Input } from '@/components/Controls';
 import { colors, spacing, typography } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
-import { mockApi } from '@/services/api';
+import { authApi } from '@/services/api/authApi';
 import { validEmail, validMobile, validPassword } from '@/utils/validation';
 
 export default function SignupScreen() {
@@ -20,7 +20,6 @@ export default function SignupScreen() {
   const [form, setForm] = useState({ name: '', mobile: '', email: '', password: '', confirmPassword: '' });
   const [otp, setOtp] = useState('');
   const [otpSent, setOtpSent] = useState(false);
-  const [demoOtp, setDemoOtp] = useState('');
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
@@ -43,34 +42,47 @@ export default function SignupScreen() {
     return Object.keys(next).length === 0;
   };
 
+  const submitSignup = async () => {
+    setLoading(true);
+    const signup = await authApi.signup({ name: form.name, mobile: form.mobile, email: form.email, password: form.password });
+    setLoading(false);
+    if (signup.success && signup.data) {
+      await loginUser(signup.data);
+      router.replace('/vendor-registration');
+      return true;
+    }
+    setErrors({ form: signup.message ?? t('error') });
+    return false;
+  };
+
   const sendOtp = async () => {
     if (!validate(false)) return;
     setLoading(true);
-    const result = await mockApi.sendMobileOtp(form.mobile);
+    const result = await authApi.sendOtp({ channel: 'sms', identifier: form.mobile, purpose: 'signup' });
     setLoading(false);
     if (!result.success) {
+      // OTP delivery is only available when a provider is configured on the
+      // backend. Without it, account creation goes straight to the signup API.
+      if (result.code === 'OTP_NOT_CONFIGURED') {
+        await submitSignup();
+        return;
+      }
       setErrors({ mobile: result.message ?? t('error') });
       return;
     }
-    setDemoOtp(result.demoOtp ?? '123456');
     setOtpSent(true);
   };
 
   const createAccount = async () => {
     if (!validate(true)) return;
     setLoading(true);
-    const verification = await mockApi.verifyMobileOtp(otp);
+    const verification = await authApi.verifyOtp({ channel: 'sms', identifier: form.mobile, purpose: 'signup', otp });
     if (!verification.success) {
       setLoading(false);
-      setErrors({ otp: t('invalidCredentials') });
+      setErrors({ otp: verification.message ?? t('invalidCredentials') });
       return;
     }
-    const signup = await mockApi.signup({ name: form.name, mobile: form.mobile, email: form.email, password: form.password });
-    setLoading(false);
-    if (signup.success && signup.data) {
-      await loginUser(signup.data);
-      router.replace('/vendor-registration');
-    }
+    await submitSignup();
   };
 
   if (hydrated && user) return <Redirect href="/home" />;
@@ -96,10 +108,10 @@ export default function SignupScreen() {
               <Text style={styles.termsText}>{t('acceptTerms')}</Text>
             </Pressable>
             {errors.terms ? <Text style={styles.error}>{errors.terms}</Text> : null}
+            {errors.form ? <Text style={styles.error}>{errors.form}</Text> : null}
             {otpSent ? (
               <>
                 <Input label="OTP" value={otp} onChangeText={(value) => setOtp(value.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" maxLength={6} placeholder="123456" error={errors.otp} />
-                {demoOtp ? <Text style={styles.demo}>{t('otpDemoHint')}</Text> : null}
                 <Button title={t('createAccount')} onPress={() => void createAccount()} loading={loading} icon="checkmark" />
                 <Pressable onPress={() => void sendOtp()} style={styles.resendRow}>
                   <Text style={styles.resendText}>{t('resendOtp')}</Text>

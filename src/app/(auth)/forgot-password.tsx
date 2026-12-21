@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Card } from '@/components/Brand';
 import { AppScreen, Button, Header, Input } from '@/components/Controls';
 import { colors, spacing, typography } from '@/constants/theme';
-import { mockApi } from '@/services/api';
+import { authApi } from '@/services/api/authApi';
 import { validEmail } from '@/utils/validation';
 
 export default function ForgotPasswordScreen() {
@@ -24,9 +24,13 @@ export default function ForgotPasswordScreen() {
       return;
     }
     setLoading(true);
-    await mockApi.resetPassword(email);
+    const response = await authApi.forgotPassword(email);
     setLoading(false);
-    setSent(true);
+    if (response.success) {
+      setSent(true);
+    } else {
+      setError(response.message ?? t('error'));
+    }
   };
 
   return (

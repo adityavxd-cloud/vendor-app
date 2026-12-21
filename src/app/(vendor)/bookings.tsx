@@ -6,6 +6,7 @@ import { Card } from '@/components/Brand';
 import { AppScreen, Chip, EmptyState, Header, StatusBadge } from '@/components/Controls';
 import { colors, radius, spacing, typography } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
+import { dashboardApi } from '@/services/api/dashboardApi';
 import type { BookingStatus } from '@/types';
 import { formatCurrency } from '@/utils/validation';
 
@@ -17,7 +18,12 @@ export default function BookingsScreen() {
   const [filter, setFilter] = useState<'all' | BookingStatus>('all');
   const visible = useMemo(() => (filter === 'all' ? bookings : bookings.filter((booking) => booking.status === filter)), [bookings, filter]);
 
-  const updateStatus = (id: string, status: BookingStatus) => setBookings(bookings.map((booking) => (booking.id === id ? { ...booking, status, isNew: false } : booking)));
+  const updateStatus = (id: string, status: BookingStatus) => {
+    setBookings(bookings.map((booking) => (booking.id === id ? { ...booking, status, isNew: false } : booking)));
+    void dashboardApi.updateBookingStatus(id, status).catch(() => {
+      // Status stays updated locally if the backend is unreachable.
+    });
+  };
 
   return (
     <AppScreen header={<Header title={t('bookings')} subtitle={`${bookings.length} ${t('totalBookings').toLowerCase()}`} />}>

@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { colors, radius, spacing, typography } from '@/constants/theme';
-import { mockApi } from '@/services/api';
+import { profileApi } from '@/services/api/profileApi';
 
 interface DocumentPickerProps {
   label: string;
@@ -29,9 +29,9 @@ export function DocumentPicker({ label, value, onChange, documentType, hint }: D
         : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
       if (result.canceled || !result.assets[0]?.uri) return;
       setUploading(true);
-      const upload = await mockApi.uploadDocument(documentType, result.assets[0].uri);
+      const upload = await profileApi.uploadDocument(documentType, result.assets[0].uri);
       setUploading(false);
-      if (upload.success) onChange(result.assets[0].uri, upload.data?.referenceId ?? `${documentType}_demo`);
+      if (upload.success) onChange(result.assets[0].uri, upload.data?.referenceId ?? `${documentType}_${Date.now()}`);
     } catch {
       setUploading(false);
       Alert.alert('Upload failed', 'Unable to select or upload the document. Please try again.');
