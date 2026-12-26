@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import React from 'react';
-import { Alert, StyleSheet, Text } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Card, ListRow } from '@/components/Brand';
@@ -9,6 +9,7 @@ import { InfoPill, LogoHeader, ProgressStat, SectionCard } from '@/components/Ca
 import { colors, spacing, typography } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { maskAccount, maskAadhaar, maskPan } from '@/utils/validation';
+import { appAlert } from '@/utils/dialog';
 
 export default function ProfileScreen() {
   const { t } = useTranslation();
@@ -16,7 +17,7 @@ export default function ProfileScreen() {
   const { vendor, user, logoutUser, selectedLanguage } = useApp();
 
   const logout = () => {
-    Alert.alert(t('logoutConfirm'), t('logoutMessage'), [
+    appAlert(t('logoutConfirm'), t('logoutMessage'), [
       { text: t('cancel'), style: 'cancel' },
       { text: t('logout'), style: 'destructive', onPress: () => void logoutUser().then(() => router.replace('/welcome')) },
     ]);

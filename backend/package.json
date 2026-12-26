@@ -10,7 +10,7 @@
     "dev:memory": "nodemon scripts/dev-memory.js",
     "start:memory": "node scripts/dev-memory.js",
     "seed": "node src/services/seedServices.js",
-    "test": "node --test test/api.test.js"
+    "test": "node --test"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

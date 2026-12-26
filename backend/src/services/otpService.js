@@ -4,7 +4,7 @@ const env = require('../config/env');
 const OtpToken = require('../models/OtpToken');
 const mailService = require('./mailService');
 
-const RESEND_COOLDOWN_MS = 30 * 1000; // 30 seconds between resends
+const RESEND_COOLDOWN_MS = 60 * 1000; // 60 seconds between resends
 const MAX_ATTEMPTS = 5;
 
 function generateCode() {
@@ -15,12 +15,34 @@ function otpTtlMs() {
   return env.otpTtlMinutes * 60 * 1000;
 }
 
+function otpEmailHtml(code, purpose, ttlMinutes) {
+  const title = purpose === 'signup' ? 'Verify your Swift Secretary account' : 'Your Swift Secretary login code';
+  return `<!DOCTYPE html>
+<html><body style="margin:0;padding:0;background:#f4f6fb;font-family:Arial,Helvetica,sans-serif;">
+  <div style="max-width:480px;margin:0 auto;padding:32px 16px;">
+    <div style="background:#0A2540;border-radius:16px 16px 0 0;padding:24px;text-align:center;">
+      <div style="color:#ffffff;font-size:22px;font-weight:800;letter-spacing:1px;">SWIFT SECRETARY</div>
+      <div style="color:#7FB3E8;font-size:12px;margin-top:4px;">Secure Verification</div>
+    </div>
+    <div style="background:#ffffff;padding:32px 24px;border-radius:0 0 16px 16px;border:1px solid #e6e9f0;border-top:none;">
+      <h2 style="margin:0 0 8px;color:#0A2540;font-size:18px;">${title}</h2>
+      <p style="margin:0 0 24px;color:#5b6472;font-size:14px;line-height:1.5;">Use the verification code below to continue. It is valid for <strong>${ttlMinutes} minutes</strong>.</p>
+      <div style="background:#f0f4fa;border-radius:12px;padding:20px;text-align:center;letter-spacing:8px;font-size:32px;font-weight:800;color:#0A2540;">${code}</div>
+      <p style="margin:24px 0 0;color:#8a93a3;font-size:12px;line-height:1.6;">If you did not request this code, you can safely ignore this email. Never share this code with anyone.</p>
+    </div>
+    <p style="text-align:center;color:#8a93a3;font-size:11px;margin-top:16px;">Swift Secretary &bull; Secure OTP Delivery</p>
+  </div>
+</body></html>`;
+}
+
 async function deliverOtp({ channel, identifier, purpose, code }) {
   if (channel === 'email' && mailService.isEmailConfigured()) {
+    const title = purpose === 'signup' ? 'Verify your Swift Secretary account' : 'Your Swift Secretary login code';
     await mailService.sendEmail({
       to: identifier,
-      subject: 'Your Swift Secretary login code',
+      subject: `${code} is your Swift Secretary verification code`,
       text: `Your verification code is ${code}. It expires in ${env.otpTtlMinutes} minutes. If you did not request this, ignore this email.`,
+      html: otpEmailHtml(code, purpose, env.otpTtlMinutes),
     });
     return true;
   }
@@ -79,7 +101,9 @@ async function issueOtp({ channel, identifier, purpose }) {
       await record.save();
       throw error;
     }
-    return { sent: true, challengeId, expiresInMinutes: env.otpTtlMinutes };
+    // In development also surface the code so demos work even when the
+    // destination mailbox is unreachable; production never returns it.
+    return { sent: true, challengeId, expiresInMinutes: env.otpTtlMinutes, devCode: env.isDev ? code : undefined };
   }
   // Development fallback: no provider configured.
   return { sent: true, challengeId, expiresInMinutes: env.otpTtlMinutes, devCode: code };

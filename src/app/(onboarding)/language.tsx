@@ -38,7 +38,7 @@ export default function LanguageScreen() {
           );
         })}
       </View>
-      <Button title={t('confirmLanguage')} onPress={() => { setLanguage(selected); completeLanguageSelection(); if (returnTo === 'profile') router.back(); else router.push('/welcome'); }} icon="checkmark" />
+      <Button title={t('confirmLanguage')} onPress={() => { setLanguage(selected); completeLanguageSelection(); if (returnTo) router.back(); else router.push('/welcome'); }} icon="checkmark" />
     </AppScreen>
   );
 }

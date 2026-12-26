@@ -1,10 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import React, { useState } from 'react';
-import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { colors, radius, spacing, typography } from '@/constants/theme';
 import { profileApi } from '@/services/api/profileApi';
+import { appAlert } from '@/utils/dialog';
 
 interface DocumentPickerProps {
   label: string;
@@ -21,7 +22,7 @@ export function DocumentPicker({ label, value, onChange, documentType, hint }: D
     try {
       const permission = source === 'camera' ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
-        Alert.alert('Permission required', 'Please allow photo access to upload this document.');
+        appAlert('Permission required', 'Please allow photo access to upload this document.');
         return;
       }
       const result = source === 'camera'
@@ -34,12 +35,12 @@ export function DocumentPicker({ label, value, onChange, documentType, hint }: D
       if (upload.success) onChange(result.assets[0].uri, upload.data?.referenceId ?? `${documentType}_${Date.now()}`);
     } catch {
       setUploading(false);
-      Alert.alert('Upload failed', 'Unable to select or upload the document. Please try again.');
+      appAlert('Upload failed', 'Unable to select or upload the document. Please try again.');
     }
   };
 
   const chooseSource = () => {
-    Alert.alert(label, 'Choose a source', [
+    appAlert(label, 'Choose a source', [
       { text: 'Camera', onPress: () => void pickImage('camera') },
       { text: 'Photo Library', onPress: () => void pickImage('library') },
       { text: 'Cancel', style: 'cancel' },

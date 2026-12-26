@@ -74,10 +74,34 @@ test('GET /api/health', async () => {
   assert.equal(res.body.success, true);
 });
 
-test('POST /api/auth/signup creates vendor account', async () => {
+// Full signup flow: send OTP → verify → signupToken → create account.
+async function signupWithOtp({ name = 'Test Vendor', mobile = '9876543210', email = 'vendor@test.com', password = 'Secret@123' } = {}) {
+  const sent = await request(app)
+    .post('/api/auth/send-otp')
+    .send({ channel: 'email', identifier: email, purpose: 'signup' });
+  assert.equal(sent.status, 200);
+  const { challengeId, devOtp } = sent.body.data;
+  const verified = await request(app)
+    .post('/api/auth/verify-otp')
+    .send({ challengeId, otp: devOtp });
+  assert.equal(verified.status, 200);
+  const { signupToken } = verified.body.data;
+  assert.ok(signupToken, 'signup OTP verification must return a signupToken');
+  return request(app)
+    .post('/api/auth/signup')
+    .send({ name, mobile, email, password, signupToken });
+}
+
+test('POST /api/auth/signup rejects account creation without OTP verification', async () => {
   const res = await request(app)
     .post('/api/auth/signup')
     .send({ name: 'Test Vendor', mobile: '9876543210', email: 'vendor@test.com', password: 'Secret@123' });
+  assert.equal(res.status, 403);
+  assert.equal(res.body.code, 'OTP_VERIFICATION_REQUIRED');
+});
+
+test('POST /api/auth/signup creates vendor account after OTP verification', async () => {
+  const res = await signupWithOtp();
   assert.equal(res.status, 201);
   assert.equal(res.body.success, true);
   assert.ok(res.body.data.token);
@@ -86,10 +110,22 @@ test('POST /api/auth/signup creates vendor account', async () => {
   userId = res.body.data.user.id;
 });
 
-test('POST /api/auth/signup rejects duplicate mobile', async () => {
+test('POST /api/auth/signup rejects signupToken bound to a different email', async () => {
+  const sent = await request(app)
+    .post('/api/auth/send-otp')
+    .send({ channel: 'email', identifier: 'attacker@test.com', purpose: 'signup' });
+  const { challengeId, devOtp } = sent.body.data;
+  const verified = await request(app)
+    .post('/api/auth/verify-otp')
+    .send({ challengeId, otp: devOtp });
   const res = await request(app)
     .post('/api/auth/signup')
-    .send({ name: 'Other', mobile: '9876543210', email: 'other@test.com', password: 'Secret@123' });
+    .send({ name: 'Attacker', mobile: '9000000001', email: 'victim@test.com', password: 'Secret@123', signupToken: verified.body.data.signupToken });
+  assert.equal(res.status, 403);
+});
+
+test('POST /api/auth/signup rejects duplicate mobile', async () => {
+  const res = await signupWithOtp({ name: 'Other', mobile: '9876543210', email: 'other@test.com' });
   assert.equal(res.status, 409);
 });
 
@@ -148,7 +184,7 @@ test('POST /api/auth/resend-otp enforces cooldown then issues new challenge', as
 
   // Simulate cooldown elapsed (native driver bypasses mongoose timestamps)
   const OtpToken = require('../src/models/OtpToken');
-  await OtpToken.collection.updateOne({ _id: new (require('mongoose').Types.ObjectId)(challengeId) }, { $set: { createdAt: new Date(Date.now() - 60000) } });
+  await OtpToken.collection.updateOne({ _id: new (require('mongoose').Types.ObjectId)(challengeId) }, { $set: { createdAt: new Date(Date.now() - 120000) } });
 
   const resend = await request(app)
     .post('/api/auth/resend-otp')

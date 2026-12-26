@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Redirect, useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import Slider from '@react-native-community/slider';
 
@@ -14,6 +14,7 @@ import { useApp } from '@/context/AppContext';
 import { detectCurrentLocation, searchLocations } from '@/services/location';
 import { locationApi } from '@/services/api/locationApi';
 import type { LocationSelection, ServiceArea } from '@/types';
+import { appAlert } from '@/utils/dialog';
 
 export default function ServiceAreasScreen() {
   const { t } = useTranslation();
@@ -82,7 +83,7 @@ export default function ServiceAreasScreen() {
 
   const save = () => {
     if (!valid) {
-      Alert.alert(t('error'), t('required'));
+      appAlert(t('error'), t('required'));
       return;
     }
     const area: ServiceArea = {
@@ -109,7 +110,7 @@ export default function ServiceAreasScreen() {
   };
 
   const remove = (id: string) => {
-    Alert.alert(t('deleteArea'), t('confirmDeleteArea'), [
+    appAlert(t('deleteArea'), t('confirmDeleteArea'), [
       { text: t('cancel'), style: 'cancel' },
       {
         text: t('delete'),

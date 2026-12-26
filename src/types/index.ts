@@ -60,12 +60,14 @@ export interface VendorProfile {
   createdAt: string;
 }
 
+export type UserRole = 'vendor' | 'employee' | 'admin';
+
 export interface AuthUser {
   id: string;
   name: string;
   mobile?: string;
   email?: string;
-  role: 'vendor';
+  role: UserRole;
   sessionToken: string;
   createdAt: string;
 }

@@ -52,8 +52,10 @@ export async function apiRequest<T>(method: string, path: string, body?: unknown
     if (token) headers.Authorization = `Bearer ${token}`;
   }
 
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30000);
   try {
-    const response = await fetch(`${API_BASE_URL}${path}`, { method, headers, body: payload });
+    const response = await fetch(`${API_BASE_URL}${path}`, { method, headers, body: payload, signal: controller.signal });
     const json = (await response.json().catch(() => null)) as ApiResult<T> | null;
     if (!json) return { success: false, message: `Request failed (${response.status})`, code: 'BAD_RESPONSE' };
     if (!response.ok && json.success !== false) {
@@ -61,7 +63,12 @@ export async function apiRequest<T>(method: string, path: string, body?: unknown
     }
     return json;
   } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') {
+      return { success: false, message: 'Request timed out. Please check your connection and try again.', code: 'TIMEOUT' };
+    }
     return { success: false, message: error instanceof Error ? error.message : 'Network error', code: 'NETWORK_ERROR' };
+  } finally {
+    clearTimeout(timeout);
   }
 }
 

@@ -15,7 +15,7 @@ export default function AuthWelcomeScreen() {
   const router = useRouter();
   const { hydrated, user } = useApp();
 
-  if (hydrated && user) return <Redirect href="/home" />;
+  if (hydrated && user) return <Redirect href={user.role === 'employee' ? '/employee-home' : user.role === 'admin' ? '/admin' : '/home'} />;
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -29,6 +29,7 @@ export default function AuthWelcomeScreen() {
         <Card style={styles.card}>
           <Button title={t('login')} onPress={() => router.push('/login')} icon="log-in" />
           <Button title={t('createNewAccount')} onPress={() => router.push('/signup')} variant="outline" style={styles.secondaryButton} icon="person-add" />
+          <Button title={t('employeeRegisterTitle')} onPress={() => router.push('/employee-register' as never)} variant="outline" style={styles.secondaryButton} icon="call" />
         </Card>
         <Text style={styles.demo}>{t('footerTagline')}</Text>
       </View>

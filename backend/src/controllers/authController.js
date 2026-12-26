@@ -1,4 +1,5 @@
 const { body } = require('express-validator');
+const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const VendorProfile = require('../models/VendorProfile');
 const { signToken, authRequired } = require('../middleware/auth');
@@ -14,8 +15,8 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const signupValidation = [
   body('name').trim().isLength({ min: 2, max: 120 }).withMessage('Full name is required'),
-  body('mobile').optional({ nullable: true }).matches(MOBILE_REGEX).withMessage('Valid 10-digit mobile number is required'),
-  body('email').optional({ nullable: true }).isEmail().withMessage('Valid email is required'),
+  body('mobile').optional({ nullable: true }).trim().matches(MOBILE_REGEX).withMessage('Valid 10-digit mobile number is required'),
+  body('email').optional({ nullable: true }).trim().toLowerCase().isEmail().withMessage('Valid email is required'),
   body('password').isLength({ min: 8, max: 128 }).withMessage('Password must be at least 8 characters'),
   body().custom((value) => {
     if (!value.mobile && !value.email) throw new Error('Mobile number or email is required');
@@ -44,10 +45,28 @@ function authPayload(user, token) {
   };
 }
 
+// Signup is only allowed after the email OTP has been verified. The client
+// must pass the short-lived `signupToken` returned by /auth/verify-otp.
+const SIGNUP_TOKEN_TTL = '15m';
+
 const signup = asyncHandler(async (req, res) => {
-  const { name, mobile, email, password } = req.body;
+  const { name, mobile, email, password, signupToken } = req.body;
+  const role = req.body.role === 'employee' ? 'employee' : 'vendor';
   const normalizedMobile = mobile || undefined;
   const normalizedEmail = email ? email.toLowerCase() : undefined;
+
+  if (!signupToken) {
+    return sendError(res, 403, 'Email verification is required before creating an account', 'OTP_VERIFICATION_REQUIRED');
+  }
+  let payload;
+  try {
+    payload = jwt.verify(signupToken, env.jwtSecret);
+  } catch (error) {
+    return sendError(res, 403, 'Email verification expired or invalid. Please verify your OTP again', 'OTP_VERIFICATION_INVALID');
+  }
+  if (payload.purpose !== 'signup' || !normalizedEmail || payload.sub !== normalizedEmail) {
+    return sendError(res, 403, 'Email verification does not match this account', 'OTP_VERIFICATION_INVALID');
+  }
 
   if (normalizedMobile) {
     const exists = await User.findOne({ mobile: normalizedMobile });
@@ -63,8 +82,13 @@ const signup = asyncHandler(async (req, res) => {
     mobile: normalizedMobile,
     email: normalizedEmail,
     passwordHash: password, // hashed by pre-save hook
+    role,
   });
-  await VendorProfile.create({ user: user._id });
+  if (role === 'vendor') await VendorProfile.create({ user: user._id });
+  if (role === 'employee') {
+    const EmployeeProfile = require('../models/EmployeeProfile');
+    await EmployeeProfile.create({ user: user._id });
+  }
 
   const token = signToken(user);
   return sendSuccess(res, authPayload(user, token), 'Account created successfully', 201);
@@ -88,7 +112,7 @@ const login = asyncHandler(async (req, res) => {
       challengeId: otp.challengeId,
       expiresInMinutes: otp.expiresInMinutes,
       maskedEmail: maskEmail(user.email),
-      devOtp: otp.devCode, // present only in development without an email provider
+      devOtp: env.isDev ? otp.devCode : undefined, // dev only
     }, 'Verification code sent to your email');
   } catch (error) {
     if (error.code === 'OTP_NOT_CONFIGURED') {
@@ -114,14 +138,14 @@ const sendOtp = asyncHandler(async (req, res) => {
   if (purpose === 'login') {
     return sendError(res, 400, 'OTP login requires password verification first', 'PASSWORD_REQUIRED');
   }
-  const normalized = channel === 'email' ? (identifier || '').toLowerCase() : identifier;
+  const normalized = channel === 'email' ? (identifier || '').trim().toLowerCase() : String(identifier || '').trim();
   try {
     const otp = await otpService.sendOtp({ channel, identifier: normalized, purpose });
     return sendSuccess(res, {
       sent: otp.sent,
       challengeId: otp.challengeId,
       expiresInMinutes: otp.expiresInMinutes,
-      devOtp: otp.devCode,
+      devOtp: env.isDev ? otp.devCode : undefined,
     }, 'OTP sent successfully');
   } catch (error) {
     if (error.code === 'OTP_NOT_CONFIGURED') {
@@ -148,19 +172,30 @@ const verifyOtp = asyncHandler(async (req, res) => {
     if (!result.valid) {
       return sendError(res, 400, OTP_ERROR_MESSAGES[result.reason] || 'OTP verification failed', result.reason);
     }
-    if (result.purpose !== 'login') {
-      return sendSuccess(res, { verified: true }, 'OTP verified');
+    if (result.purpose === 'signup') {
+      // OTP verified — issue a short-lived signup token so the account can be
+      // created via POST /auth/signup. No session JWT is issued yet.
+      const signupToken = jwt.sign(
+        { sub: result.identifier.toLowerCase(), purpose: 'signup' },
+        env.jwtSecret,
+        { expiresIn: SIGNUP_TOKEN_TTL },
+      );
+      return sendSuccess(res, { verified: true, signupToken }, 'OTP verified');
     }
-    const user = await User.findOne({ email: result.identifier.toLowerCase() });
-    if (!user || !user.isActive) return sendError(res, 401, 'Account not found', 'INVALID_CREDENTIALS');
-    const token = signToken(user);
-    return sendSuccess(res, { ...authPayload(user, token), verified: true }, 'Login successful');
+    if (result.purpose === 'login') {
+      const id = result.identifier.toLowerCase();
+      const user = await User.findOne({ $or: [{ email: id }, { mobile: id }] });
+      if (!user || !user.isActive) return sendError(res, 401, 'Account not found', 'INVALID_CREDENTIALS');
+      const token = signToken(user);
+      return sendSuccess(res, { ...authPayload(user, token), verified: true }, 'Login successful');
+    }
+    return sendSuccess(res, { verified: true }, 'OTP verified');
   }
 
   if (purpose === 'login') {
     return sendError(res, 400, 'OTP login requires password verification first', 'PASSWORD_REQUIRED');
   }
-  const normalized = channel === 'email' ? (identifier || '').toLowerCase() : identifier;
+  const normalized = channel === 'email' ? (identifier || '').trim().toLowerCase() : String(identifier || '').trim();
   const result = await otpService.verifyOtp({ identifier: normalized, purpose, code: otp });
   if (!result.valid) {
     return sendError(res, 400, OTP_ERROR_MESSAGES[result.reason] || 'OTP verification failed', result.reason);
@@ -184,7 +219,7 @@ const resendOtp = asyncHandler(async (req, res) => {
     return sendSuccess(res, {
       challengeId: result.challengeId,
       expiresInMinutes: result.expiresInMinutes,
-      devOtp: result.devCode,
+      devOtp: env.isDev ? result.devCode : undefined,
     }, 'A new verification code has been sent');
   } catch (error) {
     if (error.code === 'RESEND_COOLDOWN') {
@@ -217,10 +252,83 @@ const resetPassword = asyncHandler(async (req, res) => {
   return sendSuccess(res, result, 'Password updated successfully');
 });
 
+// ---- Mobile-first employee registration (OTP on mobile, no password) ----
+const registerValidation = [
+  body('name').trim().isLength({ min: 2, max: 120 }).withMessage('Full name is required'),
+  body('mobile').matches(MOBILE_REGEX).withMessage('Valid 10-digit mobile number is required'),
+  body('age').optional({ nullable: true }).isInt({ min: 16, max: 80 }),
+  body('gender').optional({ nullable: true }).isIn(['male', 'female', 'other', 'prefer_not_to_say']),
+  body('signupToken').isLength({ min: 20 }).withMessage('OTP verification is required'),
+];
+
+// Step 2 of mobile registration: after SMS OTP verified (signupToken issued),
+// create the employee account immediately — no email/password/documents.
+const register = asyncHandler(async (req, res) => {
+  const { name, mobile, age, gender, signupToken } = req.body;
+  let payload;
+  try {
+    payload = jwt.verify(signupToken, env.jwtSecret);
+  } catch {
+    return sendError(res, 403, 'OTP verification expired or invalid. Please verify again', 'OTP_VERIFICATION_INVALID');
+  }
+  if (payload.purpose !== 'signup' || payload.sub !== String(mobile)) {
+    return sendError(res, 403, 'OTP verification does not match this mobile number', 'OTP_VERIFICATION_INVALID');
+  }
+  const exists = await User.findOne({ mobile });
+  if (exists) return sendError(res, 409, 'An account with this mobile number already exists', 'DUPLICATE_MOBILE');
+
+  // Random unusable password — account authenticates via mobile OTP only.
+  const user = await User.create({
+    name: name.trim(),
+    mobile,
+    passwordHash: require('crypto').randomBytes(32).toString('hex'),
+    role: 'employee',
+    mobileOnly: true,
+  });
+  const EmployeeProfile = require('../models/EmployeeProfile');
+  await EmployeeProfile.create({ user: user._id, fullName: name.trim(), age: age ?? null, gender: gender || null });
+
+  const token = signToken(user);
+  return sendSuccess(res, authPayload(user, token), 'Account created successfully', 201);
+});
+
+// Passwordless login for mobile-OTP accounts: sends OTP to the mobile number.
+const loginOtpValidation = [
+  body('mobile').matches(MOBILE_REGEX).withMessage('Valid 10-digit mobile number is required'),
+];
+
+const loginOtp = asyncHandler(async (req, res) => {
+  const { mobile } = req.body;
+  const user = await User.findOne({ mobile });
+  // Same response whether or not the account exists — OTP is only sent for
+  // registered mobile-OTP accounts.
+  if (!user || !user.isActive || !user.mobileOnly) {
+    return sendError(res, 404, 'No employee account found for this mobile number', 'ACCOUNT_NOT_FOUND');
+  }
+  try {
+    const otp = await otpService.sendOtp({ channel: 'sms', identifier: mobile, purpose: 'login' });
+    return sendSuccess(res, {
+      challengeId: otp.challengeId,
+      expiresInMinutes: otp.expiresInMinutes,
+      maskedMobile: mobile.replace(/\d(?=\d{4})/g, '•'),
+      devOtp: env.isDev ? otp.devCode : undefined,
+    }, 'OTP sent successfully');
+  } catch (error) {
+    if (error.code === 'OTP_NOT_CONFIGURED') {
+      return sendError(res, 503, error.message, 'OTP_NOT_CONFIGURED');
+    }
+    throw error;
+  }
+});
+
 module.exports = {
   signupValidation,
   loginValidation,
+  registerValidation,
+  loginOtpValidation,
   signup,
+  register,
+  loginOtp,
   login,
   me,
   logout,

@@ -6,6 +6,11 @@ export interface ServiceItem {
   id: string;
   name: string;
   description?: string;
+  category?: string;
+  price?: number;
+  arrivalOptions?: number[];
+  ratingAvg?: number;
+  reviewCount?: number;
 }
 
 export const servicesApi = {
@@ -19,6 +24,14 @@ export const servicesApi = {
 
   async updateMine(serviceIds: string[]): Promise<ApiResult<string[]>> {
     return apiRequest('PUT', '/services/mine', { serviceIds });
+  },
+
+  async addReview(serviceId: string, rating: number, comment?: string): Promise<ApiResult<{ ratingAvg: number; reviewCount: number }>> {
+    return apiRequest('POST', `/services/${serviceId}/reviews`, { rating, comment });
+  },
+
+  async listReviews(serviceId: string): Promise<ApiResult<{ id: string; rating: number; comment: string; reviewer: string; createdAt: string }[]>> {
+    return apiRequest('GET', `/services/${serviceId}/reviews`);
   },
 };
 

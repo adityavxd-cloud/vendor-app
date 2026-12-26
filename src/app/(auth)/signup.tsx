@@ -7,10 +7,11 @@ import { useTranslation } from 'react-i18next';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Card, CircularLogo } from '@/components/Brand';
-import { Button, Input } from '@/components/Controls';
+import { Button, Input, PasswordInput } from '@/components/Controls';
 import { colors, spacing, typography } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { authApi } from '@/services/api/authApi';
+import { createDemoUser, rememberDemoRole } from '@/services/api/demoAuth';
 import { validEmail, validMobile, validPassword } from '@/utils/validation';
 
 export default function SignupScreen() {
@@ -18,8 +19,11 @@ export default function SignupScreen() {
   const router = useRouter();
   const { hydrated, user, loginUser } = useApp();
   const [form, setForm] = useState({ name: '', mobile: '', email: '', password: '', confirmPassword: '' });
+  const [role, setRole] = useState<'vendor' | 'employee'>('vendor');
   const [otp, setOtp] = useState('');
   const [otpSent, setOtpSent] = useState(false);
+  const [challengeId, setChallengeId] = useState('');
+  const [devOtp, setDevOtp] = useState('');
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
@@ -42,50 +46,83 @@ export default function SignupScreen() {
     return Object.keys(next).length === 0;
   };
 
-  const submitSignup = async () => {
+  const destinationFor = (userRole?: string) => (userRole === 'employee' ? '/employee-onboarding' : '/vendor-registration');
+
+  const submitSignup = async (signupToken: string) => {
     setLoading(true);
-    const signup = await authApi.signup({ name: form.name, mobile: form.mobile, email: form.email, password: form.password });
+    const signup = await authApi.signup({ name: form.name.trim(), mobile: form.mobile.trim(), email: form.email.trim().toLowerCase(), password: form.password, signupToken, role });
     setLoading(false);
     if (signup.success && signup.data) {
       await loginUser(signup.data);
-      router.replace('/vendor-registration');
+      router.replace(destinationFor(signup.data.role) as never);
       return true;
     }
     setErrors({ form: signup.message ?? t('error') });
     return false;
   };
 
+  // Step 1: email a 6-digit OTP to the registered email. The account is NOT
+  // created until the OTP is verified (see createAccount).
   const sendOtp = async () => {
     if (!validate(false)) return;
     setLoading(true);
-    const result = await authApi.sendOtp({ channel: 'sms', identifier: form.mobile, purpose: 'signup' });
+    const result = await authApi.sendOtp({ channel: 'email', identifier: form.email.trim().toLowerCase(), purpose: 'signup' });
     setLoading(false);
     if (!result.success) {
-      // OTP delivery is only available when a provider is configured on the
-      // backend. Without it, account creation goes straight to the signup API.
-      if (result.code === 'OTP_NOT_CONFIGURED') {
-        await submitSignup();
+      if (result.code === 'NETWORK_ERROR') {
+        // Backend unreachable → demo account so signup flow remains usable offline.
+        await submitSignupDemo();
         return;
       }
-      setErrors({ mobile: result.message ?? t('error') });
+      setErrors({ email: result.message ?? t('error') });
       return;
     }
+    if (!result.data?.challengeId) {
+      setErrors({ email: result.message ?? t('error') });
+      return;
+    }
+    setChallengeId(result.data.challengeId);
+    setDevOtp(result.data.devOtp ?? '');
     setOtpSent(true);
   };
 
-  const createAccount = async () => {
-    if (!validate(true)) return;
+  const submitSignupDemo = async () => {
+    const demoUser = createDemoUser(form.email || form.mobile, form.name, role);
+    await rememberDemoRole(form.email || form.mobile, role);
+    await loginUser(demoUser);
+    router.replace(destinationFor(role) as never);
+  };
+
+  const resendOtp = async () => {
+    if (!challengeId) return;
     setLoading(true);
-    const verification = await authApi.verifyOtp({ channel: 'sms', identifier: form.mobile, purpose: 'signup', otp });
-    if (!verification.success) {
+    setErrors({});
+    const result = await authApi.resendOtp(challengeId);
+    setLoading(false);
+    if (result.success && result.data) {
+      setChallengeId(result.data.challengeId);
+      setDevOtp(result.data.devOtp ?? '');
+      setOtp('');
+    } else {
+      setErrors({ otp: result.message ?? t('error') });
+    }
+  };
+
+  // Step 2: verify the OTP, then create the account with the signupToken.
+  const createAccount = async () => {
+    if (!validate(true) || !challengeId) return;
+    setLoading(true);
+    setErrors({});
+    const verification = await authApi.verifySignupOtp(challengeId, otp);
+    if (!verification.success || !verification.data?.signupToken) {
       setLoading(false);
       setErrors({ otp: verification.message ?? t('invalidCredentials') });
       return;
     }
-    await submitSignup();
+    await submitSignup(verification.data.signupToken);
   };
 
-  if (hydrated && user) return <Redirect href="/home" />;
+  if (hydrated && user) return <Redirect href={user.role === 'employee' ? '/employee-home' : user.role === 'admin' ? '/admin' : '/home'} />;
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -96,11 +133,18 @@ export default function SignupScreen() {
           <Card style={styles.card}>
             <Text style={styles.title}>{t('signupTitle')}</Text>
             <Text style={styles.subtitle}>{t('signupSubtitle')}</Text>
+            <View style={styles.roleRow}>
+              {(['vendor', 'employee'] as const).map((r) => (
+                <Pressable key={r} onPress={() => setRole(r)} style={[styles.roleBtn, role === r && styles.roleBtnActive]}>
+                  <Text style={[styles.roleBtnText, role === r && styles.roleBtnTextActive]}>{t(r === 'vendor' ? 'roleVendor' : 'roleEmployee')}</Text>
+                </Pressable>
+              ))}
+            </View>
             <Input label={t('fullName')} value={form.name} onChangeText={(value) => update('name', value)} placeholder="Ramesh Kumar" error={errors.name} />
             <Input label={t('mobileNumber')} value={form.mobile} onChangeText={(value) => update('mobile', value.replace(/\D/g, '').slice(0, 10))} keyboardType="phone-pad" maxLength={10} placeholder="9876543210" error={errors.mobile} />
-            <Input label={t('emailAddress')} value={form.email} onChangeText={(value) => update('email', value)} keyboardType="email-address" autoCapitalize="none" placeholder="vendor@example.com" error={errors.email} />
-            <Input label={t('password')} value={form.password} onChangeText={(value) => update('password', value)} secureTextEntry placeholder="Minimum 8 characters" error={errors.password} />
-            <Input label={t('confirmPassword')} value={form.confirmPassword} onChangeText={(value) => update('confirmPassword', value)} secureTextEntry placeholder="Repeat password" error={errors.confirmPassword} />
+            <Input label={t('emailAddress')} value={form.email} onChangeText={(value) => update('email', value.trim())} keyboardType="email-address" autoCapitalize="none" placeholder="vendor@example.com" error={errors.email} />
+            <PasswordInput label={t('password')} value={form.password} onChangeText={(value) => update('password', value)} placeholder="Minimum 8 characters" error={errors.password} />
+            <PasswordInput label={t('confirmPassword')} value={form.confirmPassword} onChangeText={(value) => update('confirmPassword', value)} placeholder="Repeat password" error={errors.confirmPassword} />
             <Pressable onPress={() => setAcceptedTerms((current) => !current)} style={styles.termsRow}>
               <View style={[styles.checkbox, acceptedTerms && styles.checkboxActive]}>
                 {acceptedTerms ? <Ionicons name="checkmark" size={14} color={colors.white} /> : null}
@@ -111,9 +155,11 @@ export default function SignupScreen() {
             {errors.form ? <Text style={styles.error}>{errors.form}</Text> : null}
             {otpSent ? (
               <>
+                <Text style={styles.sentTo}>{t('otpSentTo', { email: form.email.trim().toLowerCase() })}</Text>
+                {devOtp ? <Text style={styles.demo}>{t('otpDevCode')}: {devOtp}</Text> : null}
                 <Input label="OTP" value={otp} onChangeText={(value) => setOtp(value.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" maxLength={6} placeholder="123456" error={errors.otp} />
                 <Button title={t('createAccount')} onPress={() => void createAccount()} loading={loading} icon="checkmark" />
-                <Pressable onPress={() => void sendOtp()} style={styles.resendRow}>
+                <Pressable onPress={() => void resendOtp()} style={styles.resendRow}>
                   <Text style={styles.resendText}>{t('resendOtp')}</Text>
                 </Pressable>
               </>
@@ -146,7 +192,13 @@ const styles = StyleSheet.create({
   checkboxActive: { backgroundColor: colors.primary, borderColor: colors.primary },
   termsText: { color: colors.text, fontSize: typography.small, fontWeight: '700', flex: 1 },
   demo: { color: colors.primary, fontSize: typography.small, fontWeight: '800', textAlign: 'center', marginTop: spacing.sm },
+  sentTo: { color: colors.muted, fontSize: typography.small, textAlign: 'center', marginBottom: spacing.sm },
   error: { color: colors.danger, fontSize: typography.tiny, marginBottom: spacing.sm, fontWeight: '700' },
+  roleRow: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.lg },
+  roleBtn: { flex: 1, borderWidth: 1.5, borderColor: colors.border, borderRadius: 12, paddingVertical: spacing.sm, alignItems: 'center', backgroundColor: colors.white },
+  roleBtnActive: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
+  roleBtnText: { color: colors.muted, fontWeight: '800', fontSize: typography.small },
+  roleBtnTextActive: { color: colors.primary },
   resendRow: { alignItems: 'center', marginTop: spacing.md },
   resendText: { color: colors.primary, fontWeight: '800', fontSize: typography.small, textDecorationLine: 'underline' },
   footer: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: spacing.xl },

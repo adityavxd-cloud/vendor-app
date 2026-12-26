@@ -7,7 +7,9 @@ const userSchema = new mongoose.Schema(
     mobile: { type: String, trim: true },
     email: { type: String, trim: true, lowercase: true },
     passwordHash: { type: String, required: true, select: false },
-    role: { type: String, enum: ['vendor'], default: 'vendor' },
+    role: { type: String, enum: ['vendor', 'employee', 'admin'], default: 'vendor' },
+    // Mobile-OTP-only accounts have no usable password.
+    mobileOnly: { type: Boolean, default: false },
     isActive: { type: Boolean, default: true },
   },
   { timestamps: true },

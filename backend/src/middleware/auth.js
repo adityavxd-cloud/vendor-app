@@ -24,4 +24,11 @@ const authRequired = asyncHandler(async (req, res, next) => {
   }
 });
 
-module.exports = { signToken, authRequired };
+const roleRequired = (...roles) => (req, res, next) => {
+  if (!req.user || !roles.includes(req.user.role)) {
+    return sendError(res, 403, 'Insufficient permissions', 'FORBIDDEN');
+  }
+  next();
+};
+
+module.exports = { signToken, authRequired, roleRequired };

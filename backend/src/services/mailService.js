@@ -8,7 +8,21 @@ const User = require('../models/User');
 const RESET_TTL_MS = 30 * 60 * 1000; // 30 minutes
 
 function isEmailConfigured() {
-  return env.emailProvider === 'smtp' && env.smtp.host && env.smtp.user;
+  return env.emailProvider === 'smtp' && env.smtp.host && env.smtp.user && env.smtp.pass;
+}
+
+let transporter;
+
+function getTransporter() {
+  if (!transporter) {
+    transporter = nodemailer.createTransport({
+      host: env.smtp.host,
+      port: env.smtp.port,
+      secure: env.smtp.port === 465,
+      auth: { user: env.smtp.user, pass: env.smtp.pass },
+    });
+  }
+  return transporter;
 }
 
 async function sendEmail({ to, subject, text, html }) {
@@ -18,13 +32,16 @@ async function sendEmail({ to, subject, text, html }) {
     error.statusCode = 503;
     throw error;
   }
-  const transporter = nodemailer.createTransport({
-    host: env.smtp.host,
-    port: env.smtp.port,
-    secure: env.smtp.port === 465,
-    auth: { user: env.smtp.user, pass: env.smtp.pass },
-  });
-  await transporter.sendMail({ from: env.smtp.from, to, subject, text, html });
+  try {
+    const info = await getTransporter().sendMail({ from: env.smtp.from, to, subject, text, html });
+    return info;
+  } catch (error) {
+    // Surface a clean error without leaking SMTP credentials or message content.
+    const wrapped = new Error(`Email delivery failed: ${error.message || 'SMTP error'}`);
+    wrapped.code = 'EMAIL_SEND_FAILED';
+    wrapped.statusCode = 502;
+    throw wrapped;
+  }
 }
 
 async function sendPasswordResetEmail(user, rawToken) {

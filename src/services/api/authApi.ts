@@ -1,5 +1,5 @@
 import { apiRequest, type ApiResult } from './apiClient';
-import type { AuthUser } from '@/types';
+import type { AuthUser, UserRole } from '@/types';
 
 export interface AuthSession {
   user: {
@@ -7,7 +7,7 @@ export interface AuthSession {
     name: string;
     mobile?: string;
     email?: string;
-    role: 'vendor';
+    role: UserRole;
     createdAt: string;
   };
   token: string;
@@ -20,7 +20,7 @@ function toAuthUser(session: AuthSession): AuthUser {
     name: session.user.name,
     mobile: session.user.mobile,
     email: session.user.email,
-    role: 'vendor',
+    role: session.user.role ?? 'vendor',
     sessionToken: session.token,
     createdAt: session.user.createdAt,
   };
@@ -30,11 +30,14 @@ export interface LoginChallenge {
   challengeId: string;
   expiresInMinutes?: number;
   maskedEmail?: string;
+  maskedMobile?: string;
   devOtp?: string;
 }
 
 export const authApi = {
-  async signup(input: { name: string; mobile: string; email: string; password: string }): Promise<ApiResult<AuthUser>> {
+  // Account creation requires a signupToken issued by /auth/verify-otp after
+  // the email OTP has been verified.
+  async signup(input: { name: string; mobile: string; email: string; password: string; signupToken: string; role?: 'vendor' | 'employee' }): Promise<ApiResult<AuthUser>> {
     const result = await apiRequest<AuthSession>('POST', '/auth/signup', input, { auth: false });
     return { success: result.success, data: result.data ? toAuthUser(result.data) : undefined, message: result.message, code: result.code };
   },
@@ -56,7 +59,7 @@ export const authApi = {
           name: result.data.user.name,
           mobile: result.data.user.mobile,
           email: result.data.user.email,
-          role: 'vendor',
+          role: result.data.user.role ?? 'vendor',
           sessionToken: result.data.sessionToken,
           createdAt: result.data.user.createdAt,
         },
@@ -70,12 +73,30 @@ export const authApi = {
     return apiRequest('POST', '/auth/resend-otp', { challengeId }, { auth: false });
   },
 
-  async sendOtp(input: { channel: 'sms' | 'email'; identifier: string; purpose: 'login' | 'signup' }): Promise<ApiResult<{ sent: boolean }>> {
+  async sendOtp(input: { channel: 'sms' | 'email'; identifier: string; purpose: 'login' | 'signup' }): Promise<ApiResult<LoginChallenge & { sent?: boolean }>> {
     return apiRequest('POST', '/auth/send-otp', input, { auth: false });
+  },
+
+  // Verifies a challengeId + OTP. For purpose 'signup' the backend returns a
+  // short-lived signupToken that must be passed to authApi.signup().
+  async verifySignupOtp(challengeId: string, otp: string): Promise<ApiResult<{ verified: boolean; signupToken?: string }>> {
+    return apiRequest('POST', '/auth/verify-otp', { challengeId, otp }, { auth: false });
   },
 
   async verifyOtp(input: { channel: 'sms' | 'email'; identifier: string; purpose: 'login' | 'signup'; otp: string }): Promise<ApiResult<{ verified: boolean } & Partial<AuthSession>>> {
     return apiRequest('POST', '/auth/verify-otp', input, { auth: false });
+  },
+
+  // Mobile OTP login (passwordless, for mobileOnly employee accounts).
+  async loginOtp(mobile: string): Promise<ApiResult<LoginChallenge>> {
+    return apiRequest('POST', '/auth/login-otp', { mobile }, { auth: false });
+  },
+
+  // Step 2 of mobile registration: create employee account after SMS OTP
+  // verification (signupToken issued by verifySignupOtp).
+  async registerEmployee(input: { name: string; mobile: string; age?: number; gender?: string; signupToken: string }): Promise<ApiResult<AuthUser>> {
+    const result = await apiRequest<AuthSession>('POST', '/auth/register', input, { auth: false });
+    return { success: result.success, data: result.data ? toAuthUser(result.data) : undefined, message: result.message, code: result.code };
   },
 
   async forgotPassword(email: string): Promise<ApiResult<{ requested: boolean; devResetToken?: string }>> {

@@ -78,6 +78,24 @@ export const Input = React.forwardRef<TextInputRef, TextInputProps & { label?: s
   );
 });
 
+export function PasswordInput({ label, error, ...props }: TextInputProps & { label?: string; error?: string }) {
+  const [hidden, setHidden] = React.useState(true);
+  return (
+    <Input
+      label={label}
+      error={error}
+      secureTextEntry={hidden}
+      autoCapitalize="none"
+      {...props}
+      right={
+        <Pressable onPress={() => setHidden((current) => !current)} hitSlop={10} style={styles.eyeButton} accessibilityRole="button" accessibilityLabel={hidden ? 'Show password' : 'Hide password'}>
+          <Ionicons name={hidden ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.muted} />
+        </Pressable>
+      }
+    />
+  );
+}
+
 export function Chip({ label, selected, onPress, icon }: { label: string; selected?: boolean; onPress?: () => void; icon?: keyof typeof Ionicons.glyphMap }) {
   return (
     <Pressable onPress={onPress} style={[styles.chip, selected && styles.chipSelected]}>
@@ -173,6 +191,7 @@ const styles = StyleSheet.create({
   inputLabel: { color: colors.text, fontSize: typography.small, fontWeight: '700', marginBottom: spacing.sm },
   inputBox: { minHeight: 52, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, paddingHorizontal: spacing.md, flexDirection: 'row', alignItems: 'center' },
   input: { flex: 1, color: colors.text, fontSize: typography.body, paddingVertical: 0 },
+  eyeButton: { padding: 4, marginLeft: spacing.sm },
   inputError: { borderColor: colors.danger },
   errorText: { color: colors.danger, fontSize: typography.tiny, marginTop: spacing.xs },
   selectBox: { justifyContent: 'space-between' },

@@ -7,10 +7,11 @@ import { useTranslation } from 'react-i18next';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Card, CircularLogo } from '@/components/Brand';
-import { Button, Input } from '@/components/Controls';
+import { Button, Input, PasswordInput } from '@/components/Controls';
 import { colors, radius, spacing, typography } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { authApi } from '@/services/api/authApi';
+import { createDemoUser, getDemoRole } from '@/services/api/demoAuth';
 import { validEmail, validMobile, validPassword } from '@/utils/validation';
 
 type AuthMode = 'mobile' | 'email';
@@ -18,7 +19,7 @@ type AuthMode = 'mobile' | 'email';
 export default function LoginScreen() {
   const { t } = useTranslation();
   const router = useRouter();
-  const { hydrated, user } = useApp();
+  const { hydrated, user, loginUser } = useApp();
   const [mode, setMode] = useState<AuthMode>('mobile');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -45,7 +46,18 @@ export default function LoginScreen() {
     setLoading(true);
     const result = await authApi.login({ mobile: mode === 'mobile' ? identifier : undefined, email: mode === 'email' ? identifier : undefined, password });
     setLoading(false);
-    if (!result.success || !result.data?.challengeId) {
+    if (!result.success) {
+      // Backend unreachable → demo login so the app remains usable offline.
+      if (result.code === 'NETWORK_ERROR') {
+        const role = await getDemoRole(identifier);
+        await loginUser(createDemoUser(identifier, undefined, role));
+        router.replace((role === 'employee' ? '/employee-home' : '/home') as never);
+        return;
+      }
+      setErrors({ form: result.message ?? t('invalidCredentials') });
+      return;
+    }
+    if (!result.data?.challengeId) {
       setErrors({ form: result.message ?? t('invalidCredentials') });
       return;
     }
@@ -62,7 +74,7 @@ export default function LoginScreen() {
     });
   };
 
-  if (hydrated && user) return <Redirect href="/home" />;
+  if (hydrated && user) return <Redirect href={user.role === 'employee' ? '/employee-home' : user.role === 'admin' ? '/admin' : '/home'} />;
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -83,13 +95,16 @@ export default function LoginScreen() {
             ))}
           </View>
           <Input label={mode === 'mobile' ? t('mobileNumber') : t('emailAddress')} value={identifier} onChangeText={setIdentifier} keyboardType={mode === 'mobile' ? 'phone-pad' : 'email-address'} autoCapitalize="none" placeholder={mode === 'mobile' ? '9876543210' : 'vendor@example.com'} error={errors.identifier} />
-          <Input label={t('password')} value={password} onChangeText={setPassword} secureTextEntry placeholder="••••••••" error={errors.password} />
+          <PasswordInput label={t('password')} value={password} onChangeText={setPassword} placeholder="••••••••" error={errors.password} />
           {errors.form ? <Text style={styles.formError}>{errors.form}</Text> : null}
           <View style={styles.forgotRow}>
             <Link href="/forgot-password" asChild><Pressable><Text style={styles.link}>{t('forgotPassword')}</Text></Pressable></Link>
           </View>
           <Button title={t('login')} onPress={() => void submit()} loading={loading} icon="log-in" />
           <Text style={styles.note}>{t('secureLoginNote')}</Text>
+          <Pressable onPress={() => router.push('/mobile-login' as never)} style={styles.otpButton}>
+            <Text style={styles.link}>{t('mobileOtpLogin')}</Text>
+          </Pressable>
         </Card>
         <View style={styles.footer}>
           <Text style={styles.footerText}>{t('dontHaveAccount')} </Text>

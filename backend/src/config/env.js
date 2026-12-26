@@ -31,3 +31,5 @@ module.exports = {
     from: process.env.SMTP_FROM || 'Swift Secretary <no-reply@swiftsecretary.app>',
   },
 };
+
+

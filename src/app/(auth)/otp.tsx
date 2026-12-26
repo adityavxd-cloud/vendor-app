@@ -46,7 +46,8 @@ export default function OtpScreen() {
       setLoading(false);
       if (result.success && result.data) {
         await loginUser(result.data);
-        router.replace('/home');
+        const role = result.data.role;
+        router.replace(role === 'employee' ? '/employee-home' : role === 'admin' ? '/admin' : '/home');
       } else {
         setError(result.message ?? t('invalidCredentials'));
       }
@@ -85,13 +86,13 @@ export default function OtpScreen() {
     }
   };
 
-  if (hydrated && user) return <Redirect href="/home" />;
+  if (hydrated && user) return <Redirect href={user.role === 'employee' ? '/employee-home' : user.role === 'admin' ? '/admin' : '/home'} />;
 
   return (
     <AppScreen header={<Header title={t('otpTitle')} subtitle={t('otpSubtitle')} />}>
       <Card style={styles.card}>
         <Text style={styles.masked}>{displayIdentifier}</Text>
-        {devOtp ? <Text style={styles.demo}>{t('otpDemoHint')}</Text> : null}
+        {devOtp ? <Text style={styles.demo}>{t('otpDevCode')}: {devOtp}</Text> : null}
         <Input label="OTP" value={otp} onChangeText={(value) => setOtp(value.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" maxLength={6} placeholder="123456" error={error} />
         <Button title={t('verifyOtp')} onPress={() => void verify()} loading={loading} icon="checkmark" />
         <Button title={t('resendOtp')} variant="outline" style={styles.resend} onPress={() => void resend()} loading={resending} />

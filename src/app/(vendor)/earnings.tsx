@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Card } from '@/components/Brand';
@@ -9,6 +9,7 @@ import { SectionCard, StatCard } from '@/components/Cards';
 import { colors, radius, spacing, typography } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { formatCurrency } from '@/utils/validation';
+import { appAlert } from '@/utils/dialog';
 
 export default function EarningsScreen() {
   const { t } = useTranslation();
@@ -23,7 +24,7 @@ export default function EarningsScreen() {
         <StatCard label={t('totalEarnings')} value={formatCurrency(credits)} icon="trending-up" tone={colors.success} />
         <StatCard label={t('availableBalance')} value={formatCurrency(balance)} icon="wallet" tone={colors.primary} />
       </View>
-      <SectionCard title={t('transactions')} right={<Button title={t('withdrawFunds')} variant="secondary" onPress={() => Alert.alert(t('withdrawFunds'), t('demoNotice'))} />}>
+      <SectionCard title={t('transactions')} right={<Button title={t('withdrawFunds')} variant="secondary" onPress={() => appAlert(t('withdrawFunds'), t('demoNotice'))} />}>
         {earningsTransactions.length === 0 ? <EmptyState icon="wallet-outline" title={t('noBookings')} /> : earningsTransactions.map((item) => (
           <Card key={item.id} style={styles.txnCard}>
             <View style={[styles.txnIcon, { backgroundColor: item.type === 'credit' ? colors.successSoft : colors.dangerSoft }]}>

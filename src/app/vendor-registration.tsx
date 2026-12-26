@@ -1,8 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { Redirect, useRouter } from 'expo-router';
-import React, { useMemo, useState } from 'react';
-import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Card } from '@/components/Brand';
@@ -12,10 +12,12 @@ import { indianCities, indianStates, serviceCategories } from '@/constants/data'
 import { colors, radius, spacing, typography } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { profileApi } from '@/services/api/profileApi';
+import { servicesApi } from '@/services/api/servicesApi';
 import { vendorApi } from '@/services/api/vendorApi';
 import type { VendorProfile } from '@/types';
 import { emptyVendorProfile } from '@/utils/profile';
 import { validAadhaar, validAccountNumber, validAge, validEmail, validIfsc, validMobile, validPan, validPincode } from '@/utils/validation';
+import { appAlert } from '@/utils/dialog';
 
 const steps = [
   { key: 'personalInformation', icon: 'person' },
@@ -116,7 +118,7 @@ export default function VendorRegistrationScreen() {
   const pickPhoto = async () => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) {
-      Alert.alert('Permission required', 'Photo library permission is needed for your profile photo.');
+      appAlert('Permission required', 'Photo library permission is needed for your profile photo.');
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.8 });
@@ -233,17 +235,35 @@ function ProfessionalStep({ draft, update, errors, skillsInput, setSkillsInput }
 
 function ServicesStep({ draft, errors, onToggle }: { draft: VendorProfile; errors: Record<string, string>; onToggle: (id: string) => void }) {
   const { t } = useTranslation();
+  const [apiServices, setApiServices] = useState<{ id: string; name: string; description?: string; price?: number; ratingAvg?: number; reviewCount?: number }[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const res = await servicesApi.list();
+      if (!cancelled && res.success && res.data?.length) setApiServices(res.data);
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  // Prefer the admin-managed catalog; fall back to the bundled list offline.
+  const items = apiServices.length
+    ? apiServices.map((s) => ({ id: s.id, name: s.name, icon: 'grid-outline' as const, color: colors.primary, soft: colors.primarySoft, price: s.price, ratingAvg: s.ratingAvg, reviewCount: s.reviewCount }))
+    : serviceCategories;
+
   return (
     <View>
       <Text style={styles.helper}>{t('servicesHelp')}</Text>
       <Text style={styles.selectedCount}>{t('servicesSelected', { count: draft.services.length })}</Text>
       <View style={styles.serviceGrid}>
-        {serviceCategories.map((service) => {
+        {items.map((service: any) => {
           const selected = draft.services.includes(service.id);
           return (
             <Pressable key={service.id} onPress={() => onToggle(service.id)} style={[styles.serviceCard, selected && { borderColor: service.color, backgroundColor: service.soft }]}>
               <Ionicons name={service.icon as keyof typeof Ionicons.glyphMap} size={24} color={selected ? service.color : colors.muted} />
               <Text style={[styles.serviceName, selected && { color: service.color }]}>{service.name}</Text>
+              {service.price ? <Text style={styles.servicePrice}>₹{service.price}</Text> : null}
+              {service.ratingAvg ? <Text style={styles.serviceRating}>★ {service.ratingAvg}{service.reviewCount ? ` (${service.reviewCount})` : ''}</Text> : null}
               {selected ? <Ionicons name="checkmark-circle" size={18} color={service.color} style={styles.serviceCheck} /> : null}
             </Pressable>
           );
@@ -273,5 +293,7 @@ const styles = StyleSheet.create({
   serviceGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
   serviceCard: { width: '48.5%', minHeight: 92, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, padding: spacing.md, marginBottom: spacing.md, justifyContent: 'center' },
   serviceName: { color: colors.text, fontSize: typography.small, fontWeight: '800', marginTop: spacing.sm },
+  servicePrice: { color: colors.primary, fontSize: typography.tiny, fontWeight: '800', marginTop: 2 },
+  serviceRating: { color: colors.warning, fontSize: typography.tiny, fontWeight: '700', marginTop: 2 },
   serviceCheck: { position: 'absolute', top: spacing.sm, right: spacing.sm },
 });
